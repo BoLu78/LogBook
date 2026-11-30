@@ -332,7 +332,8 @@ function gaugeRow(label, v, lim, peak, peakDay) {
 function ftlChecksCard(model) {
   const dk = dk3Analysis(); if (!dk) return '';
   const from = addDays(today(), -28), td = today();
-  const list = dk.issues.filter(i => (i.severity === 'bad' || i.severity === 'warn') && i.date >= from).sort((a, b) => a.date.localeCompare(b.date));
+  // riposo con poco margine: conta solo se è ancora da fare; uno già fatto e sopra il minimo è regolare
+  const list = dk.issues.filter(i => (i.severity === 'bad' || i.severity === 'warn') && i.date >= from && !(i.kind === 'restMargin' && i.date < td)).sort((a, b) => a.date.localeCompare(b.date));
   const cd = model.duties.filter(d => d.cdUsed && d.date >= from), cdDates = new Set(cd.map(d => d.date));
   // FDP oltre il massimo ma entro la Cpt Discretion: resta solo la riga della discrezione
   for (let i = list.length - 1; i >= 0; i--) if (cdDates.has(list[i].date) && /^FDP .* above the maximum/.test(list[i].text)) list.splice(i, 1);
@@ -341,7 +342,7 @@ function ftlChecksCard(model) {
   const bad = rows.filter(r => r.severity === 'bad').length;
   return `<section class="chart-card ftl-chk"><h2>OM-A checks <span class="tag ${bad ? 'bad' : rows.length ? 'warn' : 'ok'}">${bad ? `${bad} exceeded` : rows.length ? `${rows.length} to watch` : 'all within limits'}</span></h2>
     ${rows.length ? `<ul>${rows.map(r => `<li class="${r.severity}"><b>${dmy(r.date)}</b>${r.date <= td ? ' <small>flown / actual</small>' : ' <small>planned</small>'} ${esc(r.text)}</li>`).join('')}</ul>` : '<p class="hint">No exceedances in the last 28 days and in the roster.</p>'}
-    <p class="hint">Same rules as DK3 Roster (FDP, Extension, in-flight rest, rest with local night, 14 h after in-flight rest or ≥ 4 h time difference, rest after Extension, extended recovery rest). Flown legs use your actual OUT/IN times, C/O moved accordingly.</p></section>`;
+    <p class="hint">Same rules as DK3 Roster (FDP, Extension, in-flight rest, rest with local night, 14 h after in-flight rest or ≥ 4 h time difference, rest after Extension, extended recovery rest). Flown legs use your actual OUT/IN times, C/O moved accordingly. Rests are flagged when below the minimum; planned rests also when the margin is under 1 h.</p></section>`;
 }
 function viewFTL(main) {
   if (typeof IATA !== 'undefined' && !IATA) { fetch('data/iata.json').then(r => r.json()).then(j => { IATA = j; viewFTL(main); }); main.innerHTML = '<h1>FTL</h1><p class="lede">Loading…</p>'; return; }

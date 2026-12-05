@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '3.26.0';
+const APP_VERSION = '3.26.1';
 const APP_DATE = '05/12/2026';
 /* Logbook – PWA locale. Tutti i dati restano nel browser (IndexedDB) e nella cartella di backup scelta. */
 
@@ -1105,7 +1105,7 @@ function viewEdit(main, id) {
     const n = +(form.querySelector('input[name=ftlCrew]:checked')?.value || 2);
     g('cabRow').hidden = n < 3;
     const reg = g('reg').value.trim().toUpperCase();
-    const jin = reg === 'EI-JIN' ? `⚠︎ EI-JIN (NAC 022-26): no Class 2 crew rest seat, so no FDP extension from in-flight rest${n >= 3 ? ' (the FTL page flags this duty if it needs one)' : ''}. Single HF: limits on routes with LRCS requirements. ` : '';
+    const jin = reg === 'EI-JIN' ? `⚠︎ EI-JIN (NAC 022-26): no Class 2 crew rest seat, so no FDP extension from in-flight rest${n >= 3 ? ': the FTL page computes this duty\'s FDP max as with 2 pilots' : ''}. Single HF: limits on routes with LRCS requirements. ` : '';
     g('ftlHint').textContent = `${jin}${rosterPc ? `Roster: ${rosterPc} pilots. ` : ''}Pilots${n >= 3 ? ' and cabin rest' : ''} apply to the whole duty and set the FDP max on the FTL page, as in DK3 Roster${n >= 3 && !g('ftlCabin').value ? ' (cabin rest not set: the cabin rests as needed, so the pilots limit applies)' : ''}.`;
   };
   ['input', 'change'].forEach(ev => g('reg').addEventListener(ev, ftlUi));

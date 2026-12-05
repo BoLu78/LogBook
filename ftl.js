@@ -111,6 +111,18 @@ function dk3Analysis() {
       }
     }
     if (Object.keys(crewByDuty).length || Object.keys(cabinRestByDuty).length) res = DK3.analyze(days, { ...opts, crewByDuty, cabinRestByDuty });
+    // servizio su un aereo senza posto di riposo Classe 2 (es. EI-JIN, NAC 022-26): niente riposo in volo,
+    // l'FDP massimo si calcola come con 2 piloti (base o Extension)
+    const regFlights = data.flights.filter(f => f.kind === 'flight' && noRestReg(f.reg) && (f.out || f.sched?.out));
+    const noRest = new Map(), extra = [];
+    for (const x of res.duties) {
+      if (!x.fdp) continue;
+      const f = regFlights.find(f => { const o = utcMs(f.date, f.sched?.out || f.out); return o >= x.startMs && o <= x.endMs; });
+      if (f) noRest.set(x.key, { reg: noRestReg(f.reg), crew: x.crew });
+    }
+    let forced = false;
+    for (const [k, v] of noRest) if (v.crew >= 3) { crewByDuty[k] = 2; delete cabinRestByDuty[k]; forced = true; }
+    if (forced) res = DK3.analyze(days, { ...opts, crewByDuty, cabinRestByDuty });
     // riposo cabina non scelto: la cabina riposa quanto serve, quindi il massimo è quello dei piloti (la cabina limita solo con un riposo scelto più corto)
     const auto = new Set();
     for (const x of res.duties) if (x.fdp && x.crew >= 3 && x.limits?.inflightPilots && cabinRestByDuty[x.key] == null) {
@@ -118,17 +130,10 @@ function dk3Analysis() {
     }
     if (auto.size) res = DK3.analyze(days, { ...opts, crewByDuty, cabinRestByDuty });
     for (const x of res.duties) if (auto.has(x.key)) x.cabinAuto = true;
-    // servizio su un aereo senza posto di riposo Classe 2 (es. EI-JIN): il riposo in volo non vale
-    const regFlights = data.flights.filter(f => f.kind === 'flight' && noRestReg(f.reg) && (f.out || f.sched?.out));
-    const extra = [];
     for (const x of res.duties) {
-      if (!x.fdp) continue;
-      const f = regFlights.find(f => { const o = utcMs(f.date, f.sched?.out || f.out); return o >= x.startMs && o <= x.endMs; });
-      if (!f) continue;
-      const reg = noRestReg(f.reg), nac = NO_REST_SEAT[reg], date = dateUTC(x.startMs);
-      x.noRestReg = reg;
-      if (x.usedInflight) extra.push({ severity: 'bad', date, text: `${reg}: no Class 2 crew rest seat (${nac}). This FDP (${durHM(x.fdp.min)}) is within the limit only with in-flight rest, so it is not operable on ${reg}: basic max ${durHM(x.limits.basic)}.` });
-      else if (x.crew >= 3) extra.push({ severity: 'warn', date, text: `${reg}: no Class 2 crew rest seat (${nac}). Augmented crew (${x.crew} pilots) but no FDP extension from in-flight rest on this aircraft.` });
+      const v = noRest.get(x.key); if (!v) continue;
+      x.noRestReg = v.reg; x.noRestCrew = v.crew;
+      if (v.crew >= 3) extra.push({ severity: 'warn', date: dateUTC(x.startMs), text: `${v.reg}: no Class 2 crew rest seat (${NO_REST_SEAT[v.reg]}), so no FDP extension from in-flight rest. ${v.crew} pilots on the duty, but the FDP max is computed as with 2 pilots: ${durHM(x.limits.used)}.` });
     }
     const duties = new Map(res.duties.filter(x => x.fdp).map(x => [x.startMs, x]));
     duties.rests = new Map(res.rests.map(r => [r.toMs, r]));
@@ -333,7 +338,7 @@ function fdpNote(d) {
     p.push(`in-flight rest${d.cabinAuto ? need ? `, cabin needs ${durHM(need)} rest` : ', FDP beyond the cabin table' : d.cabinRest ? `, cabin ${durHM(d.cabinRest)}` : ''}`);
   }
   if (d.fdp > d.maxFdp && d.extMax != null && d.fdp <= d.extMax && !d.dk3.extPlanned) p.push(`needs ext (${durHM(d.extMax)})`);
-  if (d.dk3.noRestReg && d.crew > 2) p.push(`${d.dk3.noRestReg}: no Class 2 rest seat, no in-flight rest extension`);
+  if (d.dk3.noRestReg && d.dk3.noRestCrew > 2) p.push(`${d.dk3.noRestCrew} pilots, but ${d.dk3.noRestReg} has no Class 2 rest seat: no in-flight rest`);
   if (d.cdUsed) p.push(`Cpt Discretion used +${durHM(d.cdUsed)} (max ${durHM(d.discretion)}): report required`);
   else if (d.discretion && d.fdp > d.maxFdp) p.push(`CD ${durHM(d.discretion)}`);
   return p.length ? ` · ${p.join(' · ')}` : '';

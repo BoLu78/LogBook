@@ -160,7 +160,8 @@ function rosterDuties() {
     }
     if (d.hotel && cur) cur.hotel = d.hotel;
     if (d.co) { let e = utcMs(ub, d.co.t); if (cur) { while (e < cur.start) e += DAY; cur.coAp = d.co.ap; } close(e); }
-    if (d.kind === 'standby' && d.win && !d.ci) out.push({ src: 'roster', date, kind: 'standby', code: d.code, start: utcMs(date, d.win.start) - offMin(tzOf(data.rosterBase || 'MXP'), utcMs(date, d.win.start)) * MIN, end: utcMs(date, d.win.end) - offMin(tzOf(data.rosterBase || 'MXP'), utcMs(date, d.win.end)) * MIN, legs: [], ap: data.rosterBase || 'MXP' });
+    // la finestra di stand-by è già in UTC (il parser converte l'ora locale del PDF, come per C/I e C/O): niente altro fuso da togliere
+    if (d.kind === 'standby' && d.win && !d.ci) { const s = utcMs(ub, d.win.start); let e = utcMs(ub, d.win.end); if (e < s) e += DAY; out.push({ src: 'roster', date, kind: 'standby', code: d.code, start: s, end: e, legs: [], ap: d.ap || data.rosterBase || 'MXP' }); }
   }
   close();
   return { duties: out, days, covered: new Set(dates) };
@@ -425,7 +426,7 @@ function nextDaysHTML() {
     let body = '';
     if (r.kind === 'off') body = '<span class="nd-tag off">OFF</span>';
     else if (r.kind === 'vacation') body = '<span class="nd-tag off">Holiday</span>';
-    else if (r.kind === 'standby') body = `<span class="nd-tag sb">${r.code === 'RESERVE' ? 'Reserve' : 'Stand-by'}</span>${r.win ? ` ${r.win.start.slice(0, 2)}:${r.win.start.slice(2)}–${r.win.end.slice(0, 2)}:${r.win.end.slice(2)} LT` : ''}`;
+    else if (r.kind === 'standby') body = `<span class="nd-tag sb">${r.code === 'RESERVE' ? 'Reserve' : 'Stand-by'}</span>${r.win ? ` ${r.win.start.slice(0, 2)}:${r.win.start.slice(2)}–${r.win.end.slice(0, 2)}:${r.win.end.slice(2)} UTC${(() => { const b = r.ub || date, tz = tzOf(r.ap || data.rosterBase || 'MXP'), s = utcMs(b, r.win.start); let e = utcMs(b, r.win.end); if (e < s) e += DAY; return ` <small>${hhmmLocal(s, tz)}–${hhmmLocal(e, tz)} LT</small>`; })()}` : ''}`;
     else if (r.kind === 'rest' && !r.legs.length) body = `<span class="nd-tag rest">Rest</span>${r.co ? ` C/O ${r.co.t.slice(0, 2)}:${r.co.t.slice(2)} ${esc(icaoOf(r.co.ap))}` : ''}`;
     else {
       const ci = r.ci ? `<div class="nd-ci">${r.pickup ? `Pick-up ${r.pickup.slice(0, 2)}:${r.pickup.slice(2)} · ` : ''}${esc(r.ci.label || 'C/I')} <b>${r.ci.t.slice(0, 2)}:${r.ci.t.slice(2)}</b> UTC ${esc(icaoOf(r.ci.ap))}${duty ? ` <small>${hhmmLocal(duty.start, tzOf(duty.ap))} LT</small>` : ''}</div>` : '';

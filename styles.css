@@ -1162,6 +1162,11 @@ table.apt-aoi-t { font-size: 13px; margin-bottom: 4px; } table.apt-aoi-t td, tab
 .ftl-chk li.bad { border-left-color: var(--red); }
 .ftl-chk li.warn { border-left-color: var(--amber); }
 .ftl-chk li small { color: var(--muted); }
+.ftl-chk li.cd:not(.sent) { color: var(--red); font-weight: 600; background: color-mix(in srgb, var(--red) 8%, var(--paper)); }
+.ftl-chk li.cd .btn { margin-left: 8px; padding: 3px 10px; font-size: 12.5px; vertical-align: middle; }
+.ftl-chk li.cd .btn.link { background: none; border: 0; color: var(--muted); text-decoration: underline; padding: 0 4px; }
+.cd-alert { margin: 0 0 14px; padding: 10px 14px; border: 1.5px solid var(--red); border-left-width: 5px; border-radius: 8px; color: var(--red); background: color-mix(in srgb, var(--red) 8%, var(--sheet)); font-size: 14px; line-height: 1.45; }
+.cd-alert b { text-transform: uppercase; letter-spacing: .03em; margin-right: 6px; }
 
 /* 3.24: due blocchi piccoli radiazione / time dilation */
 .pfr-mini { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 12px 10px; }

@@ -53,6 +53,7 @@ const dk3Ready = (async () => {
   } catch (e) { console.warn('DK3 FTL not loaded', e); }
   // la prima schermata può essere stata disegnata prima: FTL e riepilogo si ridisegnano con i massimi DK3
   if (DK3 && typeof route === 'function' && typeof data !== 'undefined' && data && /^#(ftl|riepilogo)?$/.test(location.hash || '')) route();
+  if (DK3 && typeof updateBadge === 'function' && typeof data !== 'undefined' && data) updateBadge();
 })();
 // C/O dopo un volo effettivo: stesso intervallo del roster dopo il block-in (di solito 30')
 function shiftCo(co, shift) {
@@ -350,6 +351,17 @@ function gaugeRow(label, v, lim, peak, peakDay) {
     <div class="ftl-bar"><i style="width:${Math.min(100, pct(v, lim))}%"></i>${peak != null && peak > v ? `<em style="left:${Math.min(100, pct(peak, lim))}%" title="Planned peak"></em>` : ''}</div>
     ${peak != null && peak > v ? `<small class="ftl-peak">planned peak ${durHM(peak)} on ${dmy(peakDay)}</small>` : '<small class="ftl-peak">&nbsp;</small>'}</div>`;
 }
+// report di Cpt Discretion: chiave del servizio (data + presentazione UTC), stato in data.cdReports (sincronizzato con Drive)
+const cdKey = d => `${d.date}|${hhmmUTC(d.start)}`;
+function cdPending(model) {
+  const from = addDays(today(), -28), rep = data.cdReports || {};
+  return model.duties.filter(d => d.cdUsed && d.date >= from && !rep[cdKey(d)]?.sent);
+}
+async function setCdReport(key, sent) {
+  (data.cdReports ||= {})[key] = { sent: sent ? Date.now() : 0, mt: Date.now() };
+  await save(sent ? 'Discretion report marked as sent' : 'Discretion report marked as not sent');
+  updateBadge(); route();
+}
 // controlli OMA cap. 7 con le stesse regole di DK3 Roster, sugli orari effettivi dove il volo è registrato
 function ftlChecksCard(model) {
   const dk = dk3Analysis(); if (!dk) return '';
@@ -357,13 +369,19 @@ function ftlChecksCard(model) {
   // riposo con poco margine: conta solo se è ancora da fare; uno già fatto e sopra il minimo è regolare
   const list = dk.issues.filter(i => (i.severity === 'bad' || i.severity === 'warn') && i.date >= from && !(i.kind === 'restMargin' && i.date < td)).sort((a, b) => a.date.localeCompare(b.date));
   const cd = model.duties.filter(d => d.cdUsed && d.date >= from), cdDates = new Set(cd.map(d => d.date));
+  const rep = data.cdReports || {};
   // FDP oltre il massimo ma entro la Cpt Discretion: resta solo la riga della discrezione
   for (let i = list.length - 1; i >= 0; i--) if (cdDates.has(list[i].date) && /^FDP .* above the maximum/.test(list[i].text)) list.splice(i, 1);
-  const rows = [...cd.map(d => ({ severity: 'warn', date: d.date, text: `Cpt Discretion used: FDP ${durHM(d.fdp)}, max ${durHM(d.maxFdp)} (+${durHM(d.cdUsed)}). Discretion report and longer rest required.` })), ...list]
+  // Cpt Discretion: rosso finché il report non è segnato come inviato, poi riga normale con la data d'invio
+  const rows = [...cd.map(d => { const k = cdKey(d), sent = rep[k]?.sent; return { severity: sent ? 'warn' : 'bad', cd: true, cdKey: k, sent, date: d.date,
+    text: `Cpt Discretion used: FDP ${durHM(d.fdp)}, max ${durHM(d.maxFdp)} (+${durHM(d.cdUsed)}). ${sent ? 'Discretion report sent' : 'DISCRETION REPORT TO SEND'}; longer rest required.` }; }), ...list]
     .sort((a, b) => a.date.localeCompare(b.date));
-  const bad = rows.filter(r => r.severity === 'bad').length;
-  return `<section class="chart-card ftl-chk"><h2>OM-A checks <span class="tag ${bad ? 'bad' : rows.length ? 'warn' : 'ok'}">${bad ? `${bad} exceeded` : rows.length ? `${rows.length} to watch` : 'all within limits'}</span></h2>
-    ${rows.length ? `<ul>${rows.map(r => `<li class="${r.severity}"><b>${dmy(r.date)}</b>${r.date <= td ? ' <small>flown / actual</small>' : ' <small>planned</small>'} ${esc(r.text)}</li>`).join('')}</ul>` : '<p class="hint">No exceedances in the last 28 days and in the roster.</p>'}
+  const bad = rows.filter(r => r.severity === 'bad' && !r.cd).length, toSend = rows.filter(r => r.cd && !r.sent).length;
+  const tagTxt = [bad && `${bad} exceeded`, toSend && `${toSend} report${toSend > 1 ? 's' : ''} to send`].filter(Boolean).join(' · ');
+  return `<section class="chart-card ftl-chk"><h2>OM-A checks <span class="tag ${bad || toSend ? 'bad' : rows.length ? 'warn' : 'ok'}">${tagTxt || (rows.length ? `${rows.length} to watch` : 'all within limits')}</span></h2>
+    ${rows.length ? `<ul>${rows.map(r => `<li class="${r.severity}${r.cd ? ' cd' + (r.sent ? ' sent' : '') : ''}"><b>${dmy(r.date)}</b>${r.date <= td ? ' <small>flown / actual</small>' : ' <small>planned</small>'} ${esc(r.text)}${r.cd ? (r.sent
+      ? ` <small>on ${dmy(new Date(r.sent).toISOString().slice(0, 10))}</small> <button type="button" class="btn link" data-cdkey="${esc(r.cdKey)}" data-cdsent="0">Undo</button>`
+      : ` <button type="button" class="btn primary cd-btn" data-cdkey="${esc(r.cdKey)}" data-cdsent="1">Report sent</button>`) : ''}</li>`).join('')}</ul>` : '<p class="hint">No exceedances in the last 28 days and in the roster.</p>'}
     <p class="hint">Same rules as DK3 Roster (FDP, Extension, in-flight rest, rest with local night, 14 h after in-flight rest or ≥ 4 h time difference, rest after Extension, extended recovery rest). Flown legs use your actual OUT/IN times, C/O moved accordingly. Rests are flagged when below the minimum; planned rests also when the margin is under 1 h.</p></section>`;
 }
 function viewFTL(main) {
@@ -393,6 +411,7 @@ function viewFTL(main) {
   main.innerHTML = `<h1>FTL</h1>
   <p class="lede">EASA FTL as in OM-A chapter 7. Duties come from the NetLine roster${hasRoster ? '' : ' (none imported yet)'}; days without a roster are rebuilt from the logbook (report 60' before OUT on the 737, 90' on the 787, end 30' after IN). For awareness only: NetLine and Crew Control are the reference.</p>
   ${hasRoster ? '' : '<p><button class="btn primary" data-act="roster">Import roster</button></p>'}
+  ${(() => { const p = cdPending(model); return p.length ? `<div class="cd-alert" role="alert"><b>Cpt Discretion report to send</b> ${p.map(d => `${dmy(d.date)} (FDP ${durHM(d.fdp)}, +${durHM(d.cdUsed)})`).join(', ')}. Send the discretion report, then tap <i>Report sent</i> in OM-A checks.</div>` : ''; })()}
   ${ftlChecksCard(model)}
   <section class="chart-card"><h2>Duty time</h2><div class="ftl-gs">
     ${gaugeRow('7 days', w.cur.d7, FTL_LIM.d7, w.peak.d7, w.peakDay.d7)}${gaugeRow('14 days', w.cur.d14, FTL_LIM.d14, w.peak.d14, w.peakDay.d14)}
@@ -410,6 +429,8 @@ function viewFTL(main) {
     <p class="hint">FDP max calculated as in DK3 Roster: table 7.1.7.1 at the reference time, planned Extension (E_FDP in the roster), augmented crew with in-flight rest (pilots from the roster or the flight sheet; cabin rest as needed unless set in the flight sheet); (B) acclimatised to home base, (X) unknown state; CD = Cpt Discretion. Home stand-by counts 25%, reserve 0. Rest minimum: home base the longer of the previous duty or 12 h, away 10 h (14 h after an FDP with ≥ 4 h time difference). Flags in the acclimatised time zone.</p></section>`;
   const P = projection(model), drawP = () => { const k = viewFTL.k || 'f'; projChart($('#projBox'), P, k, k === 'f' ? FTL_LIM.f28 : FTL_LIM.d28, k === 'f' ? 'Flight time' : 'Duty time'); main.querySelectorAll('.seg-mini button').forEach(b => b.classList.toggle('on', b.dataset.k === k)); };
   main.querySelectorAll('.seg-mini button').forEach(b => b.onclick = () => { viewFTL.k = b.dataset.k; drawP(); });
+  if (typeof updateFtlBadge === 'function') updateFtlBadge();
+  main.querySelectorAll('[data-cdkey]').forEach(b => b.onclick = () => setCdReport(b.dataset.cdkey, b.dataset.cdsent === '1'));
   drawP();
 }
 

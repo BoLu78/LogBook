@@ -1,6 +1,6 @@
 'use strict';
-const APP_VERSION = '3.26.2';
-const APP_DATE = '05/12/2026';
+const APP_VERSION = '3.27.0';
+const APP_DATE = '09/12/2026';
 /* Logbook – PWA locale. Tutti i dati restano nel browser (IndexedDB) e nella cartella di backup scelta. */
 
 // ---------- utilità ----------
@@ -1970,11 +1970,22 @@ function plannedBanner() {
 }
 function bindPlannedBanner(main) { const c = main.querySelector('[data-chk-go]'); if (c) c.onclick = () => { viewFlights.st = { year: '', type: '__check', q: '', all: false }; location.hash === '#voli' ? route() : (location.hash = 'voli'); }; const b = main.querySelector('[data-plan-go]'); if (b) b.onclick = () => { viewFlights.st = { year: '', type: '__planned', q: '', all: false }; location.hash === '#voli' ? route() : (location.hash = 'voli'); }; }
 function updateBadge() {
+  updateFtlBadge();
   const a = document.querySelector('.side a[data-view="voli"]'); if (!a || !data) return;
   const n = data.flights.filter(f => f.planned && !f.seen).length;
   let b = a.querySelector('.badge'); if (!n) { b?.remove(); return; }
   if (!b) { b = document.createElement('span'); b.className = 'badge'; a.append(b); }
   b.textContent = n; b.title = `${n} unseen flights`;
+}
+// FTL: badge rosso finché c'è un report di Cpt Discretion da inviare
+function updateFtlBadge() {
+  const a = document.querySelector('.side a[data-view="ftl"]'); if (!a || !data) return;
+  // servono i codici IATA → ICAO per abbinare le tratte volate a quelle del roster
+  if (!IATA && Object.keys(data.roster || {}).length) { fetch('data/iata.json').then(r => r.json()).then(j => { IATA ||= j; updateFtlBadge(); }).catch(() => {}); return; }
+  let n = 0; try { if (typeof DK3 !== 'undefined' && DK3 && Object.keys(data.roster || {}).length) n = cdPending(ftlModel()).length; } catch { n = 0; }
+  let b = a.querySelector('.badge'); if (!n) { b?.remove(); return; }
+  if (!b) { b = document.createElement('span'); b.className = 'badge'; a.append(b); }
+  b.textContent = n; b.title = `${n} Cpt Discretion report${n > 1 ? 's' : ''} to send`;
 }
 
 // ---------- Google Drive: un unico logbook per Mac, iPhone e iPad ----------
@@ -2109,10 +2120,10 @@ function mergeData(local, remote) {
   const flights = [...m.values()].filter(f => !(del[f.id] && del[f.id] >= (f.mt || 0)));
   const meta = (local.metaMt || 0) >= (remote.metaMt || 0) ? local : remote, other = meta === local ? remote : local;
   // le chiavi che questa versione non conosce restano (non si perde niente scritto da una versione più nuova)
-  return { ...remote, ...local, version: meta.version || 1, aircraft: pickMap(meta, other, 'aircraft'), simulators: pickMap(meta, other, 'simulators'), roster: mergeRoster(local.roster, remote.roster), aptNotes: mergeRoster(local.aptNotes, remote.aptNotes), aptAoi: mergeRoster(local.aptAoi, remote.aptAoi), rosterBase: local.rosterBase || remote.rosterBase, simRegDone: local.simRegDone || remote.simRegDone, lockAllDone: local.lockAllDone || remote.lockAllDone, upperDone: local.upperDone || remote.upperDone, fnFixDone: local.fnFixDone || remote.fnFixDone, acModel: { ...(meta.acModel || {}) }, simTypeDone: local.simTypeDone || remote.simTypeDone, pilot: meta.pilot, opening: meta.opening, metaMt: meta.metaMt || 0, generated: meta.generated, updated: [local.updated, remote.updated].sort().at(-1), lastPdf: Math.max(local.lastPdf || 0, remote.lastPdf || 0), deleted: del, flights };
+  return { ...remote, ...local, version: meta.version || 1, aircraft: pickMap(meta, other, 'aircraft'), simulators: pickMap(meta, other, 'simulators'), roster: mergeRoster(local.roster, remote.roster), aptNotes: mergeRoster(local.aptNotes, remote.aptNotes), aptAoi: mergeRoster(local.aptAoi, remote.aptAoi), cdReports: mergeRoster(local.cdReports, remote.cdReports), rosterBase: local.rosterBase || remote.rosterBase, simRegDone: local.simRegDone || remote.simRegDone, lockAllDone: local.lockAllDone || remote.lockAllDone, upperDone: local.upperDone || remote.upperDone, fnFixDone: local.fnFixDone || remote.fnFixDone, acModel: { ...(meta.acModel || {}) }, simTypeDone: local.simTypeDone || remote.simTypeDone, pilot: meta.pilot, opening: meta.opening, metaMt: meta.metaMt || 0, generated: meta.generated, updated: [local.updated, remote.updated].sort().at(-1), lastPdf: Math.max(local.lastPdf || 0, remote.lastPdf || 0), deleted: del, flights };
 }
 const fmtSum = f => f.fmt ? Object.values(f.fmt).reduce((s, v) => s + v, 0) : 0;
-const sig = d => d ? `${d.flights.length}|${d.flights.reduce((s, f) => s + (f.mt || 0) + fmtSum(f), 0)}|${Object.values(d.roster || {}).reduce((s, x) => s + (x.mt || 0), 0)}|${Object.keys(d.deleted || {}).length}|${d.metaMt || 0}|${d.pilot}|${d.lastPdf || 0}|${Object.values(d.aptNotes || {}).reduce((s, x) => s + (x.mt || 0), 0)}|${Object.values(d.aptAoi || {}).reduce((s, x) => s + (x.mt || 0), 0)}` : '';
+const sig = d => d ? `${d.flights.length}|${d.flights.reduce((s, f) => s + (f.mt || 0) + fmtSum(f), 0)}|${Object.values(d.roster || {}).reduce((s, x) => s + (x.mt || 0), 0)}|${Object.keys(d.deleted || {}).length}|${d.metaMt || 0}|${d.pilot}|${d.lastPdf || 0}|${Object.values(d.aptNotes || {}).reduce((s, x) => s + (x.mt || 0), 0)}|${Object.values(d.aptAoi || {}).reduce((s, x) => s + (x.mt || 0), 0)}|${Object.values(d.cdReports || {}).reduce((s, x) => s + (x.mt || 0), 0)}` : '';
 async function syncNow(interactive) {
   if (!gdClientId()) return;
   if (GD.busy) { GD.again = true; return; }   // una modifica durante la sincronizzazione: si ripete subito dopo
@@ -2326,6 +2337,7 @@ function driveStartup() {
   if (!saved) await new Promise(res => setTimeout(res, 0));
   if (!saved) takeSnap();
   updateBadge();
+  if (typeof dk3Ready !== 'undefined') dk3Ready.then(() => updateBadge());   // badge FTL (report Cpt Discretion) quando il calcolo DK3 è pronto
   if (typeof brfCleanup === 'function') setTimeout(() => brfCleanup(), 3000);
   driveStartup();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

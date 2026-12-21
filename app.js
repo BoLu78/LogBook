@@ -1537,12 +1537,13 @@ function easaSheetHTML(p, rowsPerPage, totalPages, sheet) {
 }
 const easaPageHTML = (p, rpp, totalPages, layout) => easaSheets(layout).map(sh => easaSheetHTML(p, rpp, totalPages, sh)).join('');
 function viewPrint(main) {
-  const st = viewPrint.st ||= { rpp: 18, layout: ls.get('easaLayout') || 'book', from: '', to: '', last: (() => { try { return +localStorage.getItem('lastPages') || 3; } catch { return 3; } })() };
+  const st = viewPrint.st ||= { rpp: 18, layout: 'single', from: '', to: '', last: (() => { try { return +localStorage.getItem('lastPages') || 3; } catch { return 3; } })() };
   const pages = easaPages(st.rpp);
   const sel = pages.filter(p => (!st.from || p.lastd >= st.from) && (!st.to || p.first <= st.to));
   const lastN = pages.slice(-Math.max(1, Math.min(st.last, pages.length)));
   const range = ps => ps.length ? `pages ${ps[0].n}–${ps.at(-1).n}, ${dmy(ps[0].first)} to ${dmy(ps.at(-1).lastd)}` : '';
-  // 3.27.1: su iPhone/iPad Safari ignora @page landscape e stampa in verticale, rimpicciolito.
+  // 3.27.1: ogni pagina del libretto su un solo foglio A4 orizzontale (layout "single" fisso, niente più sinistra + destra).
+  // Su iPhone/iPad Safari ignora @page landscape e stampa in verticale, rimpicciolito.
   // Lì "Print" crea il PDF A4 orizzontale e apre subito Condividi (da cui Stampa); sul Mac resta la stampa del browser.
   const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const print = (ps, btn) => {
@@ -1581,11 +1582,10 @@ function viewPrint(main) {
       <label>To <input type="date" id="pt" value="${st.to}"></label>
       <button class="btn primary" id="doPrint">PDF ${st.from || st.to ? 'period' : 'whole logbook'} (${sel.length} pages)</button><button class="btn" id="doPrintPr" title="Print A4 landscape">Print</button></div>
     <p class="hint" style="margin-top:8px">Pages keep the numbering and totals brought forward of the full logbook.</p></div>
-  <div class="row filters"><label>Layout <select id="lay"><option value="book" ${st.layout !== 'single' ? 'selected' : ''}>Paper logbook: left + right sheet</option><option value="single" ${st.layout === 'single' ? 'selected' : ''}>Compact: one sheet per page</option></select></label><label>Lines per page <select id="rpp">${[14, 16, 18, 20, 22].map(v => `<option ${v === st.rpp ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+  <div class="row filters"><label>Lines per page <select id="rpp">${[14, 16, 18, 20, 22].map(v => `<option ${v === st.rpp ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
   <div class="easa-preview" id="pv">${lastN.slice(-1).map(p => easaPageHTML(p, st.rpp, pages.length, st.layout)).join('')}</div>
   <p class="hint">Preview of the last page.</p>`;
   $('#rpp').onchange = e => { st.rpp = +e.target.value; viewPrint(main); };
-  $('#lay').onchange = e => { st.layout = e.target.value; ls.set('easaLayout', st.layout); viewPrint(main); };
   $('#pf').onchange = e => { st.from = e.target.value; viewPrint(main); };
   $('#pt').onchange = e => { st.to = e.target.value; viewPrint(main); };
   $('#lastN').onchange = e => { st.last = Math.max(1, Math.min(pages.length, parseInt(e.target.value, 10) || 1)); try { localStorage.setItem('lastPages', st.last); } catch { /* ok */ } viewPrint(main); };
@@ -2190,7 +2190,7 @@ async function weeklyPdf(force) {
   try {
     await gdToken(!!force);
     const ps = easaPages(18);
-    const blob = await easaPdf(ps, 18, ps.length, ls.get('easaLayout') || 'book');
+    const blob = await easaPdf(ps, 18, ps.length, 'single');
     const sub = await gdSubFolder('EASA PDF', await gdFolder());
     await gdUploadPdf(`Logbook_EASA_${today()}.pdf`, blob, sub);
     const q = encodeURIComponent(`'${sub}' in parents and trashed=false and name contains 'Logbook_EASA_'`);

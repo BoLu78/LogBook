@@ -1,6 +1,6 @@
 'use strict';
-const APP_VERSION = '3.27.0';
-const APP_DATE = '09/12/2026';
+const APP_VERSION = '3.27.1';
+const APP_DATE = '21/12/2026';
 /* Logbook – PWA locale. Tutti i dati restano nel browser (IndexedDB) e nella cartella di backup scelta. */
 
 // ---------- utilità ----------
@@ -1542,9 +1542,16 @@ function viewPrint(main) {
   const sel = pages.filter(p => (!st.from || p.lastd >= st.from) && (!st.to || p.first <= st.to));
   const lastN = pages.slice(-Math.max(1, Math.min(st.last, pages.length)));
   const range = ps => ps.length ? `pages ${ps[0].n}–${ps.at(-1).n}, ${dmy(ps[0].first)} to ${dmy(ps.at(-1).lastd)}` : '';
-  const print = ps => { if (!ps.length) return; $('#printArea').innerHTML = ps.map(p => easaPageHTML(p, st.rpp, pages.length, st.layout)).join(''); setTimeout(() => window.print(), 50); };
+  // 3.27.1: su iPhone/iPad Safari ignora @page landscape e stampa in verticale, rimpicciolito.
+  // Lì "Print" crea il PDF A4 orizzontale e apre subito Condividi (da cui Stampa); sul Mac resta la stampa del browser.
+  const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const print = (ps, btn) => {
+    if (!ps.length) return;
+    if (iOS) return pdf(ps, btn, true);
+    $('#printArea').innerHTML = ps.map(p => easaPageHTML(p, st.rpp, pages.length, st.layout)).join(''); setTimeout(() => window.print(), 50);
+  };
   // PDF A4 orizzontale: su iPad è l'unico modo sicuro, Safari ignora l'orientamento della stampa
-  const pdf = async (ps, btn) => {
+  const pdf = async (ps, btn, share) => {
     if (!ps.length) return;
     const old = btn.textContent; btn.disabled = true; btn.textContent = 'Creating PDF…';
     try {
@@ -1555,6 +1562,8 @@ function viewPrint(main) {
       bar.innerHTML = `<b>PDF ready</b> · ${ps.length} logbook page${ps.length > 1 ? 's' : ''}${st.layout === 'single' ? '' : ` (${ps.length * 2} A4 sheets, left + right)`} A4 landscape <a class="btn primary" href="${url}" target="_blank" rel="noopener">Open PDF</a> <a class="btn" href="${url}" download="${name}">Download</a>${navigator.canShare?.({ files: [file] }) ? ' <button class="btn" type="button" id="pdfShare">Share / Print</button>' : ''}`;
       $('#pdfShare')?.addEventListener('click', () => navigator.share({ files: [file], title: name }).catch(() => {}));
       bar.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      // se Safari non concede Condividi dopo l'attesa del PDF, resta il pulsante "Share / Print" nella barra
+      if (share && navigator.canShare?.({ files: [file] })) navigator.share({ files: [file], title: name }).catch(() => {});
     } catch (e) { toast('PDF not created: ' + e.message); }
     btn.disabled = false; btn.textContent = old;
   };
@@ -1564,13 +1573,13 @@ function viewPrint(main) {
   <div class="panel"><h2>Last pages</h2>
     <p>What an operator usually asks for: the most recent pages, with totals brought forward and up to date.</p>
     <div class="row"><label>Last <input type="number" id="lastN" min="1" max="${pages.length}" value="${st.last}" style="width:64px" class="btn"> pages</label>
-      <button class="btn primary" id="doLast">PDF last ${lastN.length} pages</button><button class="btn" id="doLastPr" title="Browser print (Mac)">Print</button>
+      <button class="btn primary" id="doLast">PDF last ${lastN.length} pages</button><button class="btn" id="doLastPr" title="Print A4 landscape">Print</button>
       <span class="hint">${range(lastN)}</span></div></div>
   <div class="panel"><h2>By period</h2>
     <div class="row filters" style="margin:0">
       <label>From <input type="date" id="pf" value="${st.from}"></label>
       <label>To <input type="date" id="pt" value="${st.to}"></label>
-      <button class="btn primary" id="doPrint">PDF ${st.from || st.to ? 'period' : 'whole logbook'} (${sel.length} pages)</button><button class="btn" id="doPrintPr" title="Browser print (Mac)">Print</button></div>
+      <button class="btn primary" id="doPrint">PDF ${st.from || st.to ? 'period' : 'whole logbook'} (${sel.length} pages)</button><button class="btn" id="doPrintPr" title="Print A4 landscape">Print</button></div>
     <p class="hint" style="margin-top:8px">Pages keep the numbering and totals brought forward of the full logbook.</p></div>
   <div class="row filters"><label>Layout <select id="lay"><option value="book" ${st.layout !== 'single' ? 'selected' : ''}>Paper logbook: left + right sheet</option><option value="single" ${st.layout === 'single' ? 'selected' : ''}>Compact: one sheet per page</option></select></label><label>Lines per page <select id="rpp">${[14, 16, 18, 20, 22].map(v => `<option ${v === st.rpp ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
   <div class="easa-preview" id="pv">${lastN.slice(-1).map(p => easaPageHTML(p, st.rpp, pages.length, st.layout)).join('')}</div>
@@ -1582,8 +1591,8 @@ function viewPrint(main) {
   $('#lastN').onchange = e => { st.last = Math.max(1, Math.min(pages.length, parseInt(e.target.value, 10) || 1)); try { localStorage.setItem('lastPages', st.last); } catch { /* ok */ } viewPrint(main); };
   $('#doLast').onclick = e => pdf(lastN, e.currentTarget);
   $('#doPrint').onclick = e => pdf(sel, e.currentTarget);
-  $('#doLastPr').onclick = () => print(lastN);
-  $('#doPrintPr').onclick = () => print(sel);
+  $('#doLastPr').onclick = e => print(lastN, e.currentTarget);
+  $('#doPrintPr').onclick = e => print(sel, e.currentTarget);
 }
 window.addEventListener('hashchange', () => { const pa = $('#printArea'); if (pa) pa.innerHTML = ''; });
 
